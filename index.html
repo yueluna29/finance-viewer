@@ -1,0 +1,537 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>银行流水分析</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.4.1/papaparse.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;600;700&display=swap');
+*{margin:0;padding:0;box-sizing:border-box}
+:root{--inc:#10b981;--exp:#ef4444;--net:#6366f1;--bal:#f59e0b;--bg:#0f172a;--card:rgba(30,41,59,0.85);--border:rgba(71,85,105,0.4);--text:#e2e8f0;--muted:#94a3b8;--accent:#38bdf8}
+body{min-height:100vh;background:linear-gradient(145deg,#0c1222 0%,#0f172a 40%,#1a1040 100%);color:var(--text);font-family:'Noto Sans SC','Inter',sans-serif;padding:24px 16px}
+.mono{font-family:'JetBrains Mono',monospace}
+.wrap{max-width:1200px;margin:0 auto}
+
+/* header */
+h1{font-size:24px;font-weight:700;background:linear-gradient(135deg,#38bdf8,#818cf8,#c084fc);-webkit-background-clip:text;-webkit-text-fill-color:transparent;margin-bottom:4px}
+.subtitle{font-size:12px;color:var(--muted);display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.badge{background:rgba(16,185,129,0.15);color:#10b981;padding:2px 8px;border-radius:4px;font-size:11px}
+
+/* upload */
+.upload{border:2px dashed var(--border);border-radius:12px;padding:28px 20px;text-align:center;cursor:pointer;background:rgba(30,41,59,0.4);transition:all .2s;margin:20px 0}
+.upload:hover,.upload.over{border-color:var(--accent);background:rgba(56,189,248,0.06)}
+.upload h3{font-size:15px;font-weight:500;margin:8px 0 4px}
+.upload p{font-size:12px;color:var(--muted)}
+.error{color:var(--exp);font-size:13px;padding:8px 12px;background:rgba(239,68,68,0.1);border-radius:8px;margin-top:8px}
+
+/* dataset tabs */
+.ds-tabs{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:16px}
+.ds-tabs span{font-size:12px;color:var(--muted)}
+.ds-tab{padding:5px 12px;border-radius:8px;font-size:13px;cursor:pointer;border:none;color:var(--muted);background:rgba(51,65,85,0.5);transition:all .2s;display:flex;align-items:center;gap:4px}
+.ds-tab.active{background:linear-gradient(135deg,#6366f1,#8b5cf6);color:#fff;font-weight:600}
+.ds-tab .x{margin-left:4px;opacity:.6;font-size:11px}
+
+/* company header */
+.company{margin-bottom:16px}
+.company h2{font-size:18px;font-weight:600}
+.company p{font-size:12px;color:var(--muted)}
+
+/* KPI */
+.kpis{display:flex;gap:12px;flex-wrap:wrap;margin-bottom:20px}
+.kpi{background:var(--card);border:1px solid var(--border);border-radius:12px;padding:18px 20px;flex:1;min-width:160;backdrop-filter:blur(10px)}
+.kpi-label{font-size:12px;color:var(--muted);letter-spacing:1px;margin-bottom:4px}
+.kpi-value{font-size:22px;font-weight:700;font-family:'JetBrains Mono',monospace}
+.kpi-sub{font-size:11px;color:var(--muted);margin-top:2px}
+
+/* view tabs */
+.vtabs{display:flex;gap:6px;margin-bottom:16px}
+.vtab{padding:7px 18px;border-radius:8px;border:none;cursor:pointer;font-size:13px;transition:all .2s;color:var(--muted);background:rgba(51,65,85,0.5)}
+.vtab.active{background:linear-gradient(135deg,#6366f1,#8b5cf6);color:#fff;font-weight:600}
+
+/* card */
+.card{background:var(--card);border:1px solid var(--border);border-radius:12px;padding:20px 16px;margin-bottom:16px;backdrop-filter:blur(10px)}
+.card h3{margin:0 0 12px;font-size:15px;font-weight:600;color:var(--accent)}
+.card.highlight{border-color:var(--accent)}
+
+/* table */
+table{width:100%;border-collapse:collapse;font-size:13px}
+th{padding:8px 10px;text-align:right;color:var(--muted);font-weight:500;font-size:11px;border-bottom:2px solid var(--border)}
+td{padding:10px;text-align:right;font-family:'JetBrains Mono',monospace;font-size:12px}
+tr{border-bottom:1px solid var(--border);transition:background .15s}
+tr.clickable{cursor:pointer}
+tr.clickable:hover{background:rgba(99,102,241,0.06)}
+tr.selected{background:rgba(99,102,241,0.1)}
+tr.total{border-top:2px solid var(--accent);font-weight:700}
+td.label{font-family:'Noto Sans SC',sans-serif;font-weight:600}
+.inc{color:var(--inc)}.exp{color:var(--exp)}.net-pos{color:var(--inc)}.net-neg{color:var(--exp)}.bal{color:var(--bal)}
+
+/* detail panel */
+.detail-grid{display:flex;gap:20px;flex-wrap:wrap}
+.detail-col{flex:1;min-width:240px}
+.detail-col h4{margin:0 0 6px;font-size:13px}
+.detail-row{display:flex;justify-content:space-between;padding:5px 0;border-bottom:1px solid var(--border);font-size:12px}
+.detail-row .k{color:var(--muted);font-family:'Noto Sans SC',sans-serif}
+.detail-row .v{font-family:'JetBrains Mono',monospace}
+
+/* chart area with canvas */
+.chart-box{position:relative;width:100%;height:300px;margin-top:8px}
+canvas{width:100%!important;height:100%!important}
+
+/* breakdown */
+.breakdown{display:flex;gap:16px;flex-wrap:wrap}
+.breakdown .card{flex:1;min-width:320px}
+.legend-row{display:flex;justify-content:space-between;align-items:center;padding:4px 0;border-bottom:1px solid var(--border);font-size:12px}
+.legend-dot{width:8px;height:8px;border-radius:2px;display:inline-block;margin-right:6px}
+
+/* bar chart SVG */
+.bar-chart{width:100%;overflow-x:auto}
+.bar-chart svg{display:block}
+.bar-chart text{font-family:'Noto Sans SC',sans-serif;fill:var(--muted);font-size:11px}
+
+/* footer */
+.footer{margin-top:20px;padding:14px;background:rgba(56,189,248,0.05);border:1px solid rgba(56,189,248,0.15);border-radius:10px;font-size:11px;color:var(--muted);line-height:1.7}
+.footer strong{color:var(--accent);font-weight:600}
+
+/* empty */
+.empty{text-align:center;margin:60px auto}
+.empty .icon{font-size:48px;opacity:.3;margin-bottom:12px}
+.empty p{color:var(--muted)}
+
+/* close btn */
+.close-btn{background:rgba(239,68,68,0.15);border:1px solid rgba(239,68,68,0.3);color:#f87171;border-radius:6px;padding:3px 10px;cursor:pointer;font-size:12px}
+
+/* pie svg */
+.pie-wrap{display:flex;justify-content:center;margin-bottom:12px}
+</style>
+</head>
+<body>
+
+<div class="wrap" id="app">
+  <h1>银行流水可视化分析</h1>
+  <div class="subtitle">
+    <span class="badge">🔒 纯本地处理</span>
+    数据仅在您的浏览器中解析，不会上传至任何服务器
+  </div>
+
+  <div class="upload" id="dropZone">
+    <div style="font-size:32px">📂</div>
+    <h3>拖拽文件至此 或 点击选择</h3>
+    <p>支持 .csv / .xlsx / .xls（银行明细账格式）· 可导入多个公司文件对比</p>
+    <input type="file" id="fileInput" accept=".csv,.xlsx,.xls,.xlsm" multiple style="display:none"/>
+  </div>
+  <div id="errorBox"></div>
+
+  <div id="dsTabs" class="ds-tabs" style="display:none"></div>
+  <div id="dashboard" style="display:none"></div>
+
+  <div class="empty" id="emptyState">
+    <div class="icon">📊</div>
+    <p style="font-size:16px">导入银行明细账文件开始分析</p>
+    <p style="font-size:12px;opacity:.6;margin-top:4px">支持 CSV / Excel 格式</p>
+  </div>
+</div>
+
+<script>
+// ─── State ───
+let datasets = [];
+let activeIdx = 0;
+let currentView = 'monthly';
+let selectedMonth = null;
+
+// ─── Parse ───
+function parseNum(s) {
+  if (!s) return 0;
+  const n = parseFloat(String(s).replace(/,/g,'').replace(/"/g,'').trim());
+  return isNaN(n) ? 0 : n;
+}
+
+function isIncome(k) {
+  return k.startsWith('收款') || k === '银行利息' || k === '其他进账';
+}
+
+function parseRows(rows) {
+  let headerIdx = -1, companyName = '';
+  for (let i = 0; i < Math.min(rows.length, 10); i++) {
+    const r = rows[i].map(c => String(c || '').trim());
+    if (r.some(c => c.includes('编制单位'))) {
+      const m = r.join('').match(/编制单位[：:]?\s*(.+?)[\s,，]/);
+      if (m) companyName = m[1];
+    }
+    if (r[0] === '日期' || (r.length >= 7 && r[2] === '摘要')) { headerIdx = i; break; }
+  }
+  if (headerIdx < 0) {
+    for (let i = 0; i < rows.length; i++) {
+      if (/^\d{4}-\d{2}/.test(String(rows[i][0]||'').trim())) { headerIdx = i - 1; break; }
+    }
+  }
+
+  const dataRows = rows.slice(headerIdx + 1);
+  const monthlySummary = {}, monthlyDetail = {};
+  let initBalance = 0;
+
+  for (const row of dataRows) {
+    if (!row || row.length < 7) continue;
+    const [dateRaw,,descRaw,debitRaw,creditRaw,,balRaw] = row.map(c => String(c||'').trim());
+    if (!/^\d{4}-\d{2}/.test(dateRaw)) continue;
+    const desc = descRaw || '';
+
+    if (desc.includes('期初余额')) { const b = parseNum(balRaw); if (b) initBalance = b; continue; }
+    if (desc.includes('本月合计')) {
+      monthlySummary[dateRaw.slice(0,7)] = { income: parseNum(debitRaw), expense: parseNum(creditRaw), balance: parseNum(balRaw) };
+      continue;
+    }
+    if (desc.includes('本年累计')) continue;
+
+    const month = dateRaw.slice(0,7);
+    if (!monthlyDetail[month]) monthlyDetail[month] = {};
+    const d = monthlyDetail[month];
+    const debit = parseNum(debitRaw), credit = parseNum(creditRaw);
+
+    if (debit > 0) {
+      if (/收款/.test(desc)) {
+        if (/个人/.test(desc)) acc(d,'收款(个人转账)',debit);
+        else if (/学费|培训费|SGU|套餐|契约|私教|理工塾|入学/.test(desc)) acc(d,'收款(学费/培训费)',debit);
+        else acc(d,'收款(其他)',debit);
+      } else if (/利息/.test(desc)) acc(d,'银行利息',debit);
+      else acc(d,'其他进账',debit);
+    }
+    if (credit > 0) {
+      if (/工资/.test(desc)) acc(d,'工资',credit);
+      else if (/个税|个人所得税/.test(desc)) acc(d,'个税',credit);
+      else if (/社保/.test(desc)) acc(d,'社保',credit);
+      else if (/公积金/.test(desc)) acc(d,'公积金',credit);
+      else if (/交税/.test(desc)||(/税/.test(desc)&&!/个/.test(desc)&&!/手续/.test(desc))) acc(d,'税费',credit);
+      else if (/手续费/.test(desc)) acc(d,'手续费',credit);
+      else if (/退款/.test(desc)) acc(d,'退款',credit);
+      else if (/付款/.test(desc)) acc(d,'运营/付款',credit);
+      else acc(d,'其他支出',credit);
+    }
+  }
+
+  const months = [...new Set([...Object.keys(monthlySummary),...Object.keys(monthlyDetail)])].sort();
+  const data = months.map(m => {
+    const s = monthlySummary[m] || {};
+    const detail = monthlyDetail[m] || {};
+    const incD = Object.entries(detail).filter(([k])=>isIncome(k)).reduce((a,[,v])=>a+v,0);
+    const expD = Object.entries(detail).filter(([k])=>!isIncome(k)).reduce((a,[,v])=>a+v,0);
+    return { month: m, label: m.slice(5)+'月', fullLabel: m.replace('-','年')+'月', income: s.income||incD, expense: s.expense||expD, balance: s.balance||0, detail };
+  });
+
+  return { data, companyName, initBalance };
+}
+
+function acc(o,k,v) { o[k] = (o[k]||0) + v; }
+
+// ─── Format ───
+function fmt(n) { return n.toLocaleString('zh-CN',{minimumFractionDigits:2,maximumFractionDigits:2}); }
+function fmtK(n) { return Math.abs(n) >= 10000 ? (n/10000).toFixed(1)+'万' : fmt(n); }
+
+// ─── File Handling ───
+function handleFiles(files) {
+  document.getElementById('errorBox').innerHTML = '';
+  Array.from(files).forEach(file => {
+    const ext = file.name.split('.').pop().toLowerCase();
+    const reader = new FileReader();
+
+    if (ext === 'csv') {
+      reader.onload = e => {
+        try {
+          const parsed = Papa.parse(e.target.result, {skipEmptyLines: false});
+          const result = parseRows(parsed.data);
+          if (!result.data.length) { showError('未检测到有效数据行'); return; }
+          datasets.push({name: result.companyName||file.name, fileName: file.name, ...result});
+          activeIdx = datasets.length - 1;
+          render();
+        } catch(err) { showError('CSV解析失败: '+err.message); }
+      };
+      reader.readAsText(file, 'utf-8');
+    } else if (['xlsx','xls','xlsm'].includes(ext)) {
+      reader.onload = e => {
+        try {
+          const wb = XLSX.read(new Uint8Array(e.target.result), {type:'array'});
+          const ws = wb.Sheets[wb.SheetNames[0]];
+          const rows = XLSX.utils.sheet_to_json(ws, {header:1, defval:''});
+          const result = parseRows(rows);
+          if (!result.data.length) { showError('未检测到有效数据行'); return; }
+          datasets.push({name: result.companyName||file.name, fileName: file.name, ...result});
+          activeIdx = datasets.length - 1;
+          render();
+        } catch(err) { showError('Excel解析失败: '+err.message); }
+      };
+      reader.readAsArrayBuffer(file);
+    } else { showError('请上传 .csv 或 .xlsx 文件'); }
+  });
+}
+
+function showError(msg) {
+  document.getElementById('errorBox').innerHTML = `<div class="error">${msg}</div>`;
+}
+
+// ─── SVG Bar Chart ───
+function renderBarChart(data, keys, colors) {
+  const W = Math.max(600, data.length * 80), H = 280, pad = {t:20,r:20,b:50,l:60};
+  const cw = W-pad.l-pad.r, ch = H-pad.t-pad.b;
+  const maxVal = Math.max(...data.flatMap(d => keys.map(k => d[k]||0)), 1);
+  const barGroupW = cw / data.length;
+  const barW = Math.min(barGroupW * 0.35, 30);
+  const gap = 4;
+
+  let svg = `<svg viewBox="0 0 ${W} ${H}" xmlns="http://www.w3.org/2000/svg" style="width:100%;height:auto">`;
+  // grid
+  for (let i = 0; i <= 4; i++) {
+    const y = pad.t + ch - (ch/4)*i;
+    const val = (maxVal/4)*i;
+    svg += `<line x1="${pad.l}" y1="${y}" x2="${W-pad.r}" y2="${y}" stroke="rgba(71,85,105,0.3)" stroke-dasharray="3 3"/>`;
+    svg += `<text x="${pad.l-8}" y="${y+4}" text-anchor="end" font-size="10" fill="#94a3b8">${fmtK(val)}</text>`;
+  }
+  // bars
+  data.forEach((d, i) => {
+    const cx = pad.l + barGroupW * i + barGroupW/2;
+    keys.forEach((k, ki) => {
+      const val = d[k] || 0;
+      const bh = (val/maxVal)*ch;
+      const x = cx + (ki - keys.length/2) * (barW + gap) + gap/2;
+      svg += `<rect x="${x}" y="${pad.t+ch-bh}" width="${barW}" height="${bh}" rx="3" fill="${colors[ki]}" opacity="0.85">
+        <title>${k}: ¥${fmt(val)}</title></rect>`;
+    });
+    svg += `<text x="${cx}" y="${H-pad.b+16}" text-anchor="middle" font-size="11" fill="#94a3b8">${d.name}</text>`;
+  });
+  // legend
+  keys.forEach((k,i) => {
+    const lx = pad.l + i * 100;
+    svg += `<rect x="${lx}" y="${H-14}" width="10" height="10" rx="2" fill="${colors[i]}"/>`;
+    svg += `<text x="${lx+14}" y="${H-5}" font-size="11" fill="#94a3b8">${k}</text>`;
+  });
+  svg += '</svg>';
+  return svg;
+}
+
+// ─── SVG Line/Area Chart ───
+function renderLineChart(data, keys, colors, fillFirst) {
+  const W = Math.max(600, data.length * 80), H = 260, pad = {t:20,r:20,b:50,l:60};
+  const cw = W-pad.l-pad.r, ch = H-pad.t-pad.b;
+  const allVals = data.flatMap(d => keys.map(k => d[k]||0));
+  const minVal = Math.min(...allVals, 0);
+  const maxVal = Math.max(...allVals, 1);
+  const range = maxVal - minVal || 1;
+
+  const getX = i => pad.l + (cw/(data.length-1||1)) * i;
+  const getY = v => pad.t + ch - ((v-minVal)/range)*ch;
+
+  let svg = `<svg viewBox="0 0 ${W} ${H}" xmlns="http://www.w3.org/2000/svg" style="width:100%;height:auto">`;
+  // grid
+  for (let i = 0; i <= 4; i++) {
+    const val = minVal + (range/4)*i;
+    const y = getY(val);
+    svg += `<line x1="${pad.l}" y1="${y}" x2="${W-pad.r}" y2="${y}" stroke="rgba(71,85,105,0.3)" stroke-dasharray="3 3"/>`;
+    svg += `<text x="${pad.l-8}" y="${y+4}" text-anchor="end" font-size="10" fill="#94a3b8">${fmtK(val)}</text>`;
+  }
+  // x labels
+  data.forEach((d,i) => {
+    svg += `<text x="${getX(i)}" y="${H-pad.b+16}" text-anchor="middle" font-size="11" fill="#94a3b8">${d.name}</text>`;
+  });
+
+  keys.forEach((k,ki) => {
+    const pts = data.map((d,i) => `${getX(i)},${getY(d[k]||0)}`);
+    if (ki === 0 && fillFirst) {
+      const baseline = getY(minVal);
+      svg += `<polygon points="${getX(0)},${baseline} ${pts.join(' ')} ${getX(data.length-1)},${baseline}" fill="${colors[ki]}" opacity="0.15"/>`;
+    }
+    svg += `<polyline points="${pts.join(' ')}" fill="none" stroke="${colors[ki]}" stroke-width="2"/>`;
+    data.forEach((d,i) => {
+      svg += `<circle cx="${getX(i)}" cy="${getY(d[k]||0)}" r="3" fill="${colors[ki]}"><title>${k}: ¥${fmt(d[k]||0)}</title></circle>`;
+    });
+  });
+  // legend
+  keys.forEach((k,i) => {
+    const lx = pad.l + i * 100;
+    svg += `<rect x="${lx}" y="${H-14}" width="10" height="10" rx="2" fill="${colors[i]}"/>`;
+    svg += `<text x="${lx+14}" y="${H-5}" font-size="11" fill="#94a3b8">${k}</text>`;
+  });
+  svg += '</svg>';
+  return svg;
+}
+
+// ─── SVG Pie Chart ───
+function renderPie(items, colors) {
+  const R = 90, r = 50, cx = 120, cy = 110, W = 240, H = 220;
+  const total = items.reduce((s,i) => s + i.value, 0);
+  if (!total) return '';
+  let angle = -Math.PI/2;
+  let svg = `<svg viewBox="0 0 ${W} ${H}" xmlns="http://www.w3.org/2000/svg" style="width:220px;height:auto">`;
+  items.forEach((item, i) => {
+    const pct = item.value / total;
+    const a1 = angle;
+    const a2 = angle + pct * Math.PI * 2;
+    const large = pct > 0.5 ? 1 : 0;
+    const x1 = cx + R*Math.cos(a1), y1 = cy + R*Math.sin(a1);
+    const x2 = cx + R*Math.cos(a2), y2 = cy + R*Math.sin(a2);
+    const ix1 = cx + r*Math.cos(a1), iy1 = cy + r*Math.sin(a1);
+    const ix2 = cx + r*Math.cos(a2), iy2 = cy + r*Math.sin(a2);
+    svg += `<path d="M${x1},${y1} A${R},${R} 0 ${large} 1 ${x2},${y2} L${ix2},${iy2} A${r},${r} 0 ${large} 0 ${ix1},${iy1} Z" fill="${colors[i%colors.length]}" opacity="0.85">
+      <title>${item.name}: ¥${fmt(item.value)} (${(pct*100).toFixed(1)}%)</title></path>`;
+    angle = a2;
+  });
+  svg += '</svg>';
+  return svg;
+}
+
+// ─── Quarter aggregation ───
+function getQuarterData(monthly) {
+  const qMap = {};
+  monthly.forEach(m => {
+    const [y, mo] = m.month.split('-').map(Number);
+    const q = Math.ceil(mo/3);
+    const key = `${y}Q${q}`;
+    if (!qMap[key]) qMap[key] = {name:`${y}年Q${q}`,income:0,expense:0,balance:0};
+    qMap[key].income += m.income;
+    qMap[key].expense += m.expense;
+    qMap[key].balance = m.balance;
+  });
+  return Object.values(qMap).map(q => ({...q, net: q.income - q.expense}));
+}
+
+// ─── Render ───
+function render() {
+  const empty = document.getElementById('emptyState');
+  const dash = document.getElementById('dashboard');
+  const tabs = document.getElementById('dsTabs');
+
+  if (!datasets.length) { empty.style.display=''; dash.style.display='none'; tabs.style.display='none'; return; }
+  empty.style.display='none'; dash.style.display=''; tabs.style.display='flex';
+
+  // Dataset tabs
+  let tabsHtml = '<span>已导入：</span>';
+  datasets.forEach((d,i) => {
+    tabsHtml += `<button class="ds-tab ${i===activeIdx?'active':''}" onclick="activeIdx=${i};currentView='monthly';selectedMonth=null;render()">
+      ${d.name||d.fileName}<span class="x" onclick="event.stopPropagation();datasets.splice(${i},1);if(activeIdx>=${datasets.length})activeIdx=Math.max(0,datasets.length-1);render()">✕</span></button>`;
+  });
+  tabs.innerHTML = tabsHtml;
+
+  const ds = datasets[activeIdx];
+  const monthly = ds.data;
+  const totInc = monthly.reduce((s,m)=>s+m.income,0);
+  const totExp = monthly.reduce((s,m)=>s+m.expense,0);
+  const totNet = totInc - totExp;
+  const lastBal = monthly[monthly.length-1]?.balance || 0;
+
+  const chartRows = currentView === 'quarterly'
+    ? getQuarterData(monthly)
+    : monthly.map(m => ({name:m.fullLabel, income:m.income, expense:m.expense, net:m.income-m.expense, balance:m.balance}));
+
+  let html = '';
+
+  // Company header
+  html += `<div class="company"><h2>${ds.name}</h2><p>${monthly[0]?.month} — ${monthly[monthly.length-1]?.month} · 期初余额 ¥${fmt(ds.initBalance)} · 共 ${monthly.length} 个月</p></div>`;
+
+  // KPIs
+  html += `<div class="kpis">
+    <div class="kpi" style="border-top:3px solid var(--inc)"><div class="kpi-label">📥 总进账</div><div class="kpi-value" style="color:var(--inc)">¥${fmtK(totInc)}</div><div class="kpi-sub">¥${fmt(totInc)}</div></div>
+    <div class="kpi" style="border-top:3px solid var(--exp)"><div class="kpi-label">📤 总支出</div><div class="kpi-value" style="color:var(--exp)">¥${fmtK(totExp)}</div><div class="kpi-sub">¥${fmt(totExp)}</div></div>
+    <div class="kpi" style="border-top:3px solid ${totNet>=0?'var(--inc)':'var(--exp)'}"><div class="kpi-label">${totNet>=0?'📈':'📉'} 净额</div><div class="kpi-value" style="color:${totNet>=0?'var(--inc)':'var(--exp)'}">¥${fmtK(totNet)}</div><div class="kpi-sub">${totNet>=0?'盈余':'亏损'}</div></div>
+    <div class="kpi" style="border-top:3px solid var(--bal)"><div class="kpi-label">🏦 最新余额</div><div class="kpi-value" style="color:var(--bal)">¥${fmtK(lastBal)}</div><div class="kpi-sub">${monthly[monthly.length-1]?.month}</div></div>
+  </div>`;
+
+  // View tabs
+  html += `<div class="vtabs">
+    <button class="vtab ${currentView==='monthly'?'active':''}" onclick="currentView='monthly';selectedMonth=null;render()">月度</button>
+    <button class="vtab ${currentView==='quarterly'?'active':''}" onclick="currentView='quarterly';selectedMonth=null;render()">季度</button>
+    <button class="vtab ${currentView==='breakdown'?'active':''}" onclick="currentView='breakdown';render()">收支分类</button>
+  </div>`;
+
+  if (currentView === 'monthly' || currentView === 'quarterly') {
+    // Bar chart
+    html += `<div class="card"><h3>${currentView==='monthly'?'月度':'季度'}进账 vs 支出</h3>
+      <div class="bar-chart" style="overflow-x:auto">${renderBarChart(chartRows, ['income','expense'], ['#10b981','#ef4444'])}</div></div>`;
+
+    // Line chart
+    html += `<div class="card"><h3>盈亏 & 余额趋势</h3>
+      <div class="bar-chart" style="overflow-x:auto">${renderLineChart(chartRows, ['balance','net'], ['#f59e0b','#6366f1'], true)}</div></div>`;
+
+    // Table
+    html += `<div class="card"><h3>明细表</h3><div style="overflow-x:auto"><table>
+      <thead><tr><th>期间</th><th>进账(¥)</th><th>支出(¥)</th><th>净额(¥)</th><th>余额(¥)</th></tr></thead><tbody>`;
+    chartRows.forEach((r,i) => {
+      const isM = currentView === 'monthly';
+      const sel = selectedMonth === r.name;
+      html += `<tr class="${isM?'clickable':''} ${sel?'selected':''}" ${isM?`onclick="selectedMonth=selectedMonth==='${r.name}'?null:'${r.name}';render()"`:''}>
+        <td class="label">${r.name}</td><td class="inc">${fmt(r.income)}</td><td class="exp">${fmt(r.expense)}</td>
+        <td class="${r.net>=0?'net-pos':'net-neg'}" style="font-weight:600">${r.net>=0?'+':''}${fmt(r.net)}</td><td class="bal">${fmt(r.balance)}</td></tr>`;
+    });
+    const sumInc = chartRows.reduce((s,r)=>s+r.income,0), sumExp = chartRows.reduce((s,r)=>s+r.expense,0);
+    html += `<tr class="total"><td class="label">合计</td><td class="inc">${fmt(sumInc)}</td><td class="exp">${fmt(sumExp)}</td>
+      <td class="${totNet>=0?'net-pos':'net-neg'}">${totNet>=0?'+':''}${fmt(totNet)}</td><td class="bal">${fmt(lastBal)}</td></tr>`;
+    html += '</tbody></table></div>';
+    if (currentView === 'monthly') html += '<div style="font-size:11px;color:var(--muted);margin-top:6px">💡 点击月份行查看收支分类</div>';
+    html += '</div>';
+
+    // Detail
+    if (selectedMonth && currentView === 'monthly') {
+      const dm = monthly.find(m => m.fullLabel === selectedMonth);
+      if (dm) {
+        html += `<div class="card highlight"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px">
+          <h3 style="margin:0">${dm.fullLabel} 明细</h3><button class="close-btn" onclick="selectedMonth=null;render()">关闭</button></div>
+          <div class="detail-grid"><div class="detail-col"><h4 style="color:var(--inc)">💰 进账</h4>`;
+        Object.entries(dm.detail).filter(([k])=>isIncome(k)).filter(([,v])=>v>0).forEach(([k,v]) => {
+          html += `<div class="detail-row"><span class="k">${k}</span><span class="v inc">¥${fmt(v)}</span></div>`;
+        });
+        html += '</div><div class="detail-col"><h4 style="color:var(--exp)">💸 支出</h4>';
+        Object.entries(dm.detail).filter(([k])=>!isIncome(k)).filter(([,v])=>v>0).sort(([,a],[,b])=>b-a).forEach(([k,v]) => {
+          html += `<div class="detail-row"><span class="k">${k}</span><span class="v exp">¥${fmt(v)}</span></div>`;
+        });
+        html += '</div></div></div>';
+      }
+    }
+  }
+
+  // Breakdown
+  if (currentView === 'breakdown') {
+    const PIE_C = ['#ef4444','#f97316','#eab308','#22c55e','#06b6d4','#8b5cf6','#ec4899','#64748b','#14b8a6','#e11d48'];
+    const INC_C = ['#10b981','#34d399','#6ee7b7','#a7f3d0','#d1fae5'];
+
+    const expCats = {}, incCats = {};
+    monthly.forEach(m => Object.entries(m.detail).forEach(([k,v]) => {
+      if (v > 0) { if (isIncome(k)) incCats[k]=(incCats[k]||0)+v; else expCats[k]=(expCats[k]||0)+v; }
+    }));
+    const expItems = Object.entries(expCats).map(([name,value])=>({name,value})).sort((a,b)=>b.value-a.value);
+    const incItems = Object.entries(incCats).map(([name,value])=>({name,value})).sort((a,b)=>b.value-a.value);
+
+    html += '<div class="breakdown">';
+    // Expense
+    html += `<div class="card"><h3 style="color:var(--exp)">支出构成</h3><div class="pie-wrap">${renderPie(expItems, PIE_C)}</div>`;
+    expItems.forEach((item,i) => {
+      html += `<div class="legend-row"><span><span class="legend-dot" style="background:${PIE_C[i%PIE_C.length]}"></span>${item.name}</span><span class="mono exp" style="font-size:11px">¥${fmt(item.value)}</span></div>`;
+    });
+    html += '</div>';
+    // Income
+    html += `<div class="card"><h3 style="color:var(--inc)">进账构成</h3><div class="pie-wrap">${renderPie(incItems, INC_C)}</div>`;
+    incItems.forEach((item,i) => {
+      html += `<div class="legend-row"><span><span class="legend-dot" style="background:${INC_C[i%INC_C.length]}"></span>${item.name}</span><span class="mono inc" style="font-size:11px">¥${fmt(item.value)}</span></div>`;
+    });
+    html += '</div></div>';
+  }
+
+  // Footer
+  html += `<div class="footer"><strong>📌 说明</strong><br>
+    • 所有数据仅在您的浏览器中处理，关闭页面即消失，不会上传至任何服务器<br>
+    • 支持导入多个公司的银行流水文件进行对比查看<br>
+    • 自动识别中国会计明细账格式（日期/凭证/摘要/借方/贷方/方向/余额）<br>
+    • 「运营/付款」为混合项，如需细分请在原始摘要中标注</div>`;
+
+  dash.innerHTML = html;
+}
+
+// ─── Events ───
+const dropZone = document.getElementById('dropZone');
+const fileInput = document.getElementById('fileInput');
+
+dropZone.addEventListener('click', () => fileInput.click());
+dropZone.addEventListener('dragover', e => { e.preventDefault(); dropZone.classList.add('over'); });
+dropZone.addEventListener('dragleave', () => dropZone.classList.remove('over'));
+dropZone.addEventListener('drop', e => { e.preventDefault(); dropZone.classList.remove('over'); handleFiles(e.dataTransfer.files); });
+fileInput.addEventListener('change', e => { if(e.target.files.length) handleFiles(e.target.files); });
+</script>
+</body>
+</html>
